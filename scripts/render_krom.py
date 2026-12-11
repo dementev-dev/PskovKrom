@@ -35,11 +35,11 @@ FPS = 24
 def render(name="flyover_test", start_s=0.0, end_s=10.0, preset="sunset", res=(1920, 1080), temporal=4,
            warmup=64, clouds=True, overrides=True, separate=False):
     """Отрезок облёта [start_s, end_s) → MP4. Возвращает путь к папке вывода."""
-    light_krom.apply(preset)
-    view_krom.clouds(clouds)
     sub = unreal.get_editor_subsystem(unreal.MoviePipelineQueueSubsystem)
     if sub.is_rendering():
         raise RuntimeError("MRQ уже рендерит")
+    light_krom.apply(preset)
+    view_krom.clouds(clouds)
     queue = sub.get_queue()
     for j in list(queue.get_jobs()):
         queue.delete_job(j)
@@ -66,12 +66,24 @@ def render(name="flyover_test", start_s=0.0, end_s=10.0, preset="sunset", res=(1
     aa.set_editor_property("temporal_sample_count", temporal)
     aa.set_editor_property("engine_warm_up_count", warmup)
     aa.set_editor_property("render_warm_up_count", warmup)
-    if overrides:  # кинематографические cvar (Lumen, тени, Nanite на максимум): секунды на кадр — только для финала
-        cfg.find_or_add_setting_by_class(unreal.MoviePipelineGameOverrideSetting)
+    # В 5.9 MRQ добавляет Game Override по умолчанию, если его нет в задании.
+    quality = cfg.find_or_add_setting_by_class(unreal.MoviePipelineGameOverrideSetting)
+    quality.set_is_enabled(overrides)
 
-    # PIE — рендер внутри редактора; separate — отдельный процесс UnrealEditor-Cmd -game (без накладных расходов
-    # редактора, для превью D-042)
-    sub.render_queue_with_executor(unreal.MoviePipelineNewProcessExecutor if separate else unreal.MoviePipelinePIEExecutor)
+    if separate:
+        # Сервер MCP нужен только редактору. Процесс -game наследует его порт (D-047).
+        settings = unreal.MoviePipelineInProcessExecutorSettings.get_default_object()
+        key = "additional_command_line_arguments"
+        args = settings.get_editor_property(key)
+        no_mcp = ("-ini:EditorPerProjectUserSettings:"
+                  "[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False")
+        try:
+            settings.set_editor_property(key, f"{args} {no_mcp}")
+            sub.render_queue_with_executor(unreal.MoviePipelineNewProcessExecutor)
+        finally:
+            settings.set_editor_property(key, args)
+    else:
+        sub.render_queue_with_executor(unreal.MoviePipelinePIEExecutor)
     unreal.log(f"[render_krom] {name}: {start_s}–{end_s} с, {res[0]}×{res[1]}, пресет {preset}, "
                f"сэмплов {temporal}, прогрев {warmup} → {out_dir}")
     return out_dir

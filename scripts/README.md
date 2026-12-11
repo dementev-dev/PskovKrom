@@ -13,7 +13,7 @@
 | Blender без окна | `python scripts/bl_run.py scripts/blender/<x>.py [-- аргументы]` |
 
 - `ue_run` находит среди процессов проекта редактор (тот, у кого есть подсистемы редактора): команда уходит в него, даже когда рядом идёт рендер `UnrealEditor-Cmd -game`. Код возврата: 0 — скрипт отработал, 1 — ошибка в скрипте, 2 — редактор не найден.
-- Строки лога скрипта (`[имя] …`) `ue_run` печатает в консоль. Работа на тиках редактора (`shot_krom`, `budget_krom`, `render_krom`) кончается позже команды — её итог смотреть в `Krom/Saved/Logs/Krom.log`.
+- Строки лога скрипта (`[имя] …`) `ue_run` печатает в консоль. Работа на тиках редактора (`shot_krom`, `budget_krom`, рендер внутри редактора) кончается позже команды — её итог смотреть в `Krom/Saved/Logs/Krom.log`. Для отдельного процесса см. «Проверка облёта».
 - Через `-c` вызываются функции модулей (в таблице — «модуль»); остальные скрипты собирают сцену уже при импорте.
 - `D:/PskovKrom/scripts` в `-c` (здесь и в докстрингах) — путь основного клона. В другом клоне (например, `D:\PskovKrom-test` для D-045) ставить путь к его `scripts`: иначе его редактор импортирует модули основного, и их выходы (`REPO` считается от `__file__`) лягут в основной репозиторий.
 - Python редактора живёт между запусками: модули из `scripts/` кешируются, после правки — `importlib.reload(<m>)`.
@@ -229,6 +229,17 @@ python scripts/ue_mcp.py PerfToolset.StatsToolset.GetFrameTimings
 | `ue_run.py` | файл или `-c "код"` — в открытый редактор через Remote Execution | `UE_ROOT` → вывод скрипта, код 0 / 1 / 2 |
 | `bl_run.py` | скрипт Blender без окна, `--factory-startup` | `BLENDER` → код 0 / 1 / 2 (2 — Blender не найден) |
 | `check_text.py` | управляющие символы и битый UTF-8 в текстовых файлах; хук `pre-commit` | индекс git (`--all` — все файлы) → код 1 и список нарушений |
+
+## Проверка облёта в отдельном процессе (D-042)
+
+1. Проверить, что открыт нужный `L_Krom` и очередь Movie Render Queue пуста. `render_krom` заменяет задания в очереди. Процесс читает с диска сохранённые свет и облака. Пример для дневной сцены без облаков, с новым именем выходного файла на каждый запуск:
+
+   ```powershell
+   python scripts/ue_run.py -c "import sys, time; sys.path.insert(0,'D:/PskovKrom/scripts'); import render_krom as r; r.render('check_' + str(time.time_ns()),0,8,preset='day',res=(1280,720),temporal=1,warmup=8,clouds=False,overrides=False,separate=True)"
+   ```
+
+2. Дождаться выхода `UnrealEditor-Cmd` и строки `Movie Pipeline completed` в новом журнале из `Krom/Saved/Logs` (обычно `Krom_2.log`). До завершения MP4 может быть пустым. Для превью в журнале не должно быть `Applying Game Override`, для финального качества эта строка ожидается. В обоих случаях MCP остаётся у редактора.
+3. Проверить MP4 из `media/renders/movies/<имя>/` через `ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_read_frames <файл>`. Для примера ожидаются 1280 × 720, 24 кадра/с и 192 кадра. Проверить землю за Кромом с первого кадра, берег, материалы и отсутствие `Failed to compile Material` в журнале.
 
 ## Landscape: создание и обновление
 1. Подготовить `build/terrain/heightmap_L_Krom.r16` через `terrain_krom.py`. Это те же 16-битные значения, что в PNG для остальных генераторов.
