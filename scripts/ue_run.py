@@ -7,14 +7,14 @@
     python scripts/ue_run.py -c "import unreal; print(unreal.SystemLibrary.get_engine_version())"
 
 Код возврата 0 — скрипт отработал, 1 — ошибка в скрипте, 2 — редактор не найден.
-Путь к движку берётся из UE_ROOT, по умолчанию D:/Games/Epic Games/UE_5.8.
+Путь к движку берётся из UE_ROOT, по умолчанию D:/Games/Epic Games/UE_5.9.
 """
 import argparse
 import os
 import sys
 import time
 
-UE_ROOT = os.environ.get("UE_ROOT", "D:/Games/Epic Games/UE_5.8")
+UE_ROOT = os.environ.get("UE_ROOT", "D:/Games/Epic Games/UE_5.9")
 sys.path.insert(0, os.path.join(UE_ROOT, "Engine/Plugins/Experimental/PythonScriptPlugin/Content/Python"))
 import remote_execution as rex  # noqa: E402
 
@@ -59,6 +59,8 @@ def find_node(remote, timeout_s):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # в том числе справка argparse в консоли Windows
+        stream.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("file", nargs="?", help="путь к .py-файлу")
     p.add_argument("-c", "--code", help="строка Python-кода вместо файла")
@@ -70,9 +72,6 @@ def main():
     command = args.code or os.path.abspath(args.file).replace("\\", "/")
 
     remote = rex.RemoteExecution()
-    for stream in (sys.stdout, sys.stderr):  # консоль Windows в cp1251: чужие символы — «?», а не падение
-        stream.reconfigure(errors="replace")
-
     remote.start()
     try:
         node_id = find_node(remote, args.timeout)

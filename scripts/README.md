@@ -13,11 +13,36 @@
 | Blender без окна | `python scripts/bl_run.py scripts/blender/<x>.py [-- аргументы]` |
 
 - `ue_run` находит среди процессов проекта редактор (тот, у кого есть подсистемы редактора): команда уходит в него, даже когда рядом идёт рендер `UnrealEditor-Cmd -game`. Код возврата: 0 — скрипт отработал, 1 — ошибка в скрипте, 2 — редактор не найден.
-- Строки лога скрипта (`[имя] …`) `ue_run` печатает в консоль. Работа на тиках редактора (`heights_krom`, `shot_krom`, `budget_krom`, `render_krom`) кончается позже команды — её итог смотреть в `Krom/Saved/Logs/Krom.log`.
+- Строки лога скрипта (`[имя] …`) `ue_run` печатает в консоль. Работа на тиках редактора (`shot_krom`, `budget_krom`, `render_krom`) кончается позже команды — её итог смотреть в `Krom/Saved/Logs/Krom.log`.
 - Через `-c` вызываются функции модулей (в таблице — «модуль»); остальные скрипты собирают сцену уже при импорте.
 - `D:/PskovKrom/scripts` в `-c` (здесь и в докстрингах) — путь основного клона. В другом клоне (например, `D:\PskovKrom-test` для D-045) ставить путь к его `scripts`: иначе его редактор импортирует модули основного, и их выходы (`REPO` считается от `__file__`) лягут в основной репозиторий.
 - Python редактора живёт между запусками: модули из `scripts/` кешируются, после правки — `importlib.reload(<m>)`.
 - Кириллица и знаки «→», «≈» в консоли Windows — с `PYTHONIOENCODING=utf-8` (bash: префикс команды; PowerShell: `$env:PYTHONIOENCODING = "utf-8"`). Без него офлайн-скрипты падают на `print`, `ue_run` заменяет такие знаки на «?».
+
+## Агент в редакторе (UE 5.9, D-047)
+
+1. **Движок.** Открыть `Krom/Krom.uproject` в UE 5.9. Если движок установлен вне `D:/Games/Epic Games/UE_5.9`, задать `UE_ROOT` до запуска скриптов. Из этой папки берутся Python редактора для `ue_run` и образцы деревьев для Blender.
+2. **Соединение.** Встроенный Unreal MCP запускается с редактором на `http://127.0.0.1:8000/mcp`. Для второй копии задавать отдельный `-ModelContextProtocolPort=8019`. Сервер даёт доступ к Python без пароля, оставлять только на локальном адресе. Подключение клиента проверять списком инструментов, одного файла `.mcp.json` в корне для T3 Code недостаточно. Если в сессии нет инструментов Unreal, использовать `ue_mcp.py` ниже.
+3. **Проверка цели.** Перед правками сверить версию, каталог проекта и уровень. Та же проверка при недоступном MCP через `python scripts/ue_run.py -c "import unreal as u; print(u.SystemLibrary.get_engine_version(), u.Paths.convert_relative_path_to_full(u.Paths.project_dir()), u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world().get_path_name())"`. Ожидаются 5.9, каталог текущего клона и `/Game/Krom/Maps/L_Krom.L_Krom`.
+4. **Python через MCP.** Найти `PythonScriptingTools`, один раз прочитать `read_me`. Доступные методы и сигнатуры смотреть через `search_symbols` и `get_symbol`. В `execute_python` импорты идут в начале, результат возвращает последнее выражение, `print` пишет в журнал. Повторяемые действия хранить в скриптах проекта. Запуск файлов и проверка кода возврата — «Запуск».
+5. **Снимок.** Вызвать `view_krom.view('oblique')` по образцу из «Запуск». Открыть уменьшенную копию снимка, проверить землю за Кромом и материалы. Для геометрии без Lumen есть `shot_krom`.
+6. **Нагрузка.** Вызвать `budget_krom.start('oblique')`, дождаться нового законченного CSV в `Krom/Saved/Profiling/CSV`, затем `print(budget_krom.report())`. Сопоставлять время GPU, занятую видеопамять и её бюджет в одинаковых условиях. В фоне редактор сам ограничивает частоту кадров.
+
+**Проверка MCP из PowerShell.** Команды идут прямо в редактор. Для копии добавить `--port 8019` после имени скрипта. Порт выбирает редактор независимо от текущего каталога.
+
+```powershell
+python scripts/ue_mcp.py | Select-String 'PythonScriptingTools|StatsToolset'
+$py = 'editor_toolset.toolsets.python_scripting.PythonScriptingTools'
+python scripts/ue_mcp.py "$py.read_me"
+python scripts/ue_mcp.py "$py.search_symbols" '{"pattern":"get_engine_version|project_dir"}'
+python scripts/ue_mcp.py "$py.get_symbol" '{"name":"Paths.project_dir"}'
+python scripts/ue_mcp.py "$py.execute_python" '{"script":{"language":"Python","content":"(unreal.SystemLibrary.get_engine_version(), unreal.Paths.project_dir())"}}'
+python scripts/ue_mcp.py PerfToolset.StatsToolset.GetFrameTimings
+```
+
+Готово, когда ответ Python указывает на текущий клон, а последняя команда вернула `gpuMs`. Для другого метода запросить схему через `--describe Набор.Метод`. Во встроенном клиенте MCP вызывать `call_tool` с отдельными `toolset_name` и `tool_name`. Полное имя в одном поле для Python в 5.9.0 даёт `not found`.
+
+**Справка Epic** — [подключение MCP](https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor), [Python для агентов](https://dev.epicgames.com/documentation/unreal-engine/using-python-with-ai-agents-in-unreal-engine), [Codex внутри Unreal Assistant](https://dev.epicgames.com/documentation/unreal-engine/run-external-ai-agents-in-the-unreal-assistant-panel-in-unreal-engine). Последний вариант требует отдельного `codex-acp` и запускает свою сессию.
 
 ## Соглашения
 - Акторы скрипта лежат в папке Outliner `Generated/<имя_скрипта>` (тег `generated:<имя_скрипта>` — AGENTS.md).
@@ -27,7 +52,7 @@
 ## Первичная сборка (D-045)
 В свежем клоне есть уровень `L_Krom` (в git — `L_Krom.umap`, `__ExternalActors__`, `__ExternalObjects__`) и все `refs/`. В уровне уже есть акторы: Landscape с 64 прокси, свет и акторы всех `Generated/*`, но их меши и материалы пустые — ассетов `Content/Krom/*` (кроме `Maps`), `SEQ_Flyover` и `build/` в git нет. Каждый скрипт заменяет свои акторы. После сборки `git status` показывает сотни изменений в `__External*__` и `L_Krom.umap` (акторы пересозданы): так и должно быть, в проверочном клоне их не коммитить. Шаги — по порядку, шаг готов, когда выполнен его критерий. «Первая» — шаг нужен при первой сборке и при правке его собственных входов, от рельефа он не зависит.
 
-Проверено 2026-09-27 на клоне с GitHub (коммит 549c32c, `D:\PskovKrom-test`): вся сборка — ≈35 мин, из них редактор — ≈25 (`heroes_krom` — 10). Время у шагов ниже — из этой проверки, ноутбук из AGENTS.md.
+Замер UE 5.8.3 от 2026-09-27 на клоне с GitHub (коммит 549c32c, `D:\PskovKrom-test`): вся сборка — ≈35 мин, из них редактор — ≈25 (`heroes_krom` — 10). Время у шагов ниже — из этой проверки, ноутбук из AGENTS.md.
 
 1. **Окружение** (один раз):
 
@@ -46,7 +71,7 @@
 
    | Скрипт | Когда | Нужно до него | Выход | Время |
    |---|---|---|---|---|
-   | `terrain_krom` | каждая | — | `build/terrain/heightmap_L_Krom_rg.png`, `build/terrain/water_pools.json`, `refs/dem/*` (в свежем клоне переписываются байт в байт, `git status` чистый) | 51 с |
+   | `terrain_krom` | каждая | — | `build/terrain/heightmap_L_Krom.r16`, `build/terrain/water_pools.json`, `refs/dem/*` (в свежем клоне переписываются байт в байт, `git status` чистый) | 51 с |
    | `horizon_mesh` | первая | terrain_krom (стык по heightmap) | `build/horizon/horizon.json`, `*.bin`, `T_HorizonMask.png` | 11 с |
    | `roads_mesh` | каждая | terrain_krom (heightmap) | `build/roads/roads.json` | 64 с |
    | `trees_points` | каждая | terrain_krom (рельеф и маски) | `build/trees/points.json` | 27 с |
@@ -63,13 +88,13 @@
    Готово: ни одного `FAIL`; GLB героев лежат в `build/blender/` — `heroes_krom` импортирует всех героев плана и без любого из них остановится. Превью с камер фото строятся, только если в `build/` есть файлы восстановления камер (`views.json`, `solve.json`); выгрузке GLB они не нужны.
    Время: все 18 — 1,5 мин (`tree` 20 с, `pskov_church` 15 с, остальные 3–5 с); выход — 71 GLB в `build/blender/` и 9 в `build/finpark/`.
 
-4. **Редактор.** Открыть `Krom\Krom.uproject` (PowerShell: `Start-Process "<UE>\Engine\Binaries\Win64\UnrealEditor.exe" "<клон>\Krom\Krom.uproject"`): `Content/Python/init_unreal.py` сам держит загруженным регион `LoadAll` (все 64 прокси Landscape). Готов, когда `python scripts/ue_run.py -c "import unreal; print(unreal.Paths.project_dir())"` печатает папку `Krom` своего клона (`ue_run` выбирает редактор своего клона) и в `Krom.log` есть `[init_unreal] L_Krom: регион LoadAll загружен`. Первый запуск на машине, где основной проект уже открывался, — ≈3 мин (шейдеры в общем DDC); на чистой машине — до 10–20 мин.
+4. **Редактор.** Открыть `Krom\Krom.uproject` (PowerShell: `Start-Process "<UE>\Engine\Binaries\Win64\UnrealEditor.exe" "<клон>\Krom\Krom.uproject"`): `Content/Python/init_unreal.py` сам держит загруженным регион `LoadAll` (все 64 прокси Landscape). Готов, когда `python scripts/ue_run.py -c "import unreal; print(unreal.Paths.project_dir())"` печатает папку `Krom` своего клона (`ue_run` выбирает редактор своего клона) и загружены все 64 прокси. Если `LoadAll` был загружен при открытии, строки `[init_unreal]` в журнале может не быть. Первый запуск на машине, где основной проект уже открывался, — ≈3 мин (шейдеры в общем DDC); на чистой машине — до 10–20 мин.
    Дальше по порядку `python scripts/ue_run.py scripts/<x>.py`, по одному:
 
    | # | Скрипт | Когда | Почему здесь | Готово, когда в выводе | Время |
    |---|---|---|---|---|---|
    | 1 | `level_krom` | первая | свет, небо, объём `LoadAll` | `[level_krom] /Game/Krom/Maps/L_Krom: …, saved` (в клоне — `already open, light rebuilt, saved`) | 2 с |
-   | 2 | `heights_krom` | каждая | высоты Landscape из `build/terrain`; все прокси — `is_spatially_loaded=False`. Landscape в уровне нет — раздел «Landscape» | `[heights_krom] done: 413 точек совпали` в `Krom.log`; следующий шаг — после этой строки. «До записи отличалось 413» у первого запуска после старта редактора — норма | 3 с + 15 с на тиках |
+   | 2 | `heights_krom` | каждая | создание или обновление Landscape, см. «Landscape» | `[heights_krom] done: 4068289 точек совпали, прокси 64` | — |
    | 3 | `horizon_krom` | первая | `T_HorizonMask` нужна `landscape_krom` | `[horizon_krom] done` | 36 с |
    | 4 | `materials_krom` | первая | `M_Krom<Ключ>`; `T_BuildingPlanks_D` нужна `landscape_krom` (настилы) | `[materials_krom] материалов …`; при первой сборке «слоты переназначены: нигде» — мешей ещё нет, стены и герои берут материалы сами | 23 с |
    | 5 | `landscape_krom` | каждая | материал земли, вода; `T_Ground*_D` нужны `roads_krom` и `gabions_krom` | `[landscape_krom] done` | 11 с |
@@ -90,7 +115,7 @@
    `ue_run` ждёт конца скрипта без таймаута и печатает его строки разом в конце: `heroes_krom` молчит 10 мин. Агенту — таймаут команды не меньше 15 мин или фоновый запуск. Ход `heroes_krom` виден в `Krom.log` по строкам `Interchange start importing … build/blender/SM_*.glb`. Если клиент `ue_run` оборвался, скрипт в редакторе дорабатывает сам: ждать `[имя] done` в `Krom.log`, повторно не запускать — пока редактор занят, новые команды ждут.
    `AssetCheck: Error: … программная ссылка на несохранённый пакет` в `Krom.log` при первом сохранении уровня (`blockout_krom`) — проверка ассетов при сохранении, не сбой: внешние акторы сохраняются следом.
 
-5. **Проверка.** Снимки (`-c`, путь к `scripts` своего клона — раздел «Запуск»): `view_krom.view('oblique')` → `media/renders/views/oblique.png`, `view_krom.view('zavelichye')`. Земля и здания без «шашечки» материалов, без дыр в земле, стены и герои на местах. В `Krom.log` нет `Failed to compile Material`, `LogPython: Error` и «нет … — сначала …».
+5. **Проверка.** Снимки (`-c`, путь к `scripts` своего клона — раздел «Запуск»): `view_krom.view('oblique')` → `media/renders/views/oblique.png`, `view_krom.view('oblique')`. Земля и здания без «шашечки» материалов, без дыр в земле, стены и герои на местах. В `Krom.log` нет `Failed to compile Material`, `LogPython: Error` и «нет … — сначала …».
    Итог проверки 2026-09-27 (549c32c) — ориентир для счёта акторов по папкам Outliner: всего 326; `heroes_krom` 46; `city_krom` 60 клеток (960 зданий); `roads_krom` 62 клетки (306 424 треугольника); `trees_krom` 7761 в 6 HISM; `furniture_krom` 279 в 4 HISM; `cemetery_krom` 2975 в 8 HISM; `finpark_krom` 10 акторов, 25 инстансов; `landmarks_krom` 7; `walls_krom` 22; `blockout_krom` 10 — остаток после `walls_krom` и `heroes_krom`; Landscape и 64 прокси, `is_spatially_loaded` ни у одного. «Мимо Landscape» у `finpark_krom` 1 и у `trees_krom` 11 — как в основном проекте.
 6. По желанию: `cameras_krom` (ракурсы `CAM_*` и их снимки), `web_export.py` (веб-сцена, редактор не нужен).
 
@@ -109,7 +134,7 @@
 | Скрипт | Что делает | Входы → выходы |
 |---|---|---|
 | `level_krom.py` | уровень `L_Krom`: солнце, небо, облака, дымка, PostProcess, регион загрузки `LoadAll` | пресет `light_krom.DEFAULT` → `/Game/Krom/Maps/L_Krom` |
-| `heights_krom.py` | высоты Landscape из heightmap без интерфейса, запись на тиках редактора | `build/terrain/heightmap_L_Krom_rg.png` → Landscape и 64 прокси |
+| `heights_krom.py` | создание Landscape, импорт и сверка всех высот | `build/terrain/heightmap_L_Krom.r16` → Landscape и 64 прокси |
 | `horizon_krom.py` | кольцо горизонта: земля и вода за краем Landscape, материал по маске WorldCover | `build/horizon/*` → `/Game/Krom/Environment/Horizon` |
 | `materials_krom.py` | материалы зданий по ключам цвета, переназначение слотов мешей Architecture | `refs/textures/textures.json` («buildings») → `/Game/Krom/Materials/Buildings`, `/Game/Krom/Architecture/Textures` |
 | `landscape_krom.py` | материал Landscape по двум маскам покрытия, вода на урезе и выше плотины | `refs/dem/*mask*`, `refs/textures`, `build/terrain/water_pools.json`, `build/horizon/horizon.json` → `/Game/Krom/Environment/{Terrain,Water}`, `/Game/Krom/Materials/Terrain` |
@@ -200,24 +225,15 @@
 ### Утилиты
 | Скрипт | Что делает | Входы → выходы |
 |---|---|---|
+| `ue_mcp.py` | локальный клиент Unreal MCP 5.9, см. «Агент в редакторе» | имя инструмента и параметры JSON → ответ редактора |
 | `ue_run.py` | файл или `-c "код"` — в открытый редактор через Remote Execution | `UE_ROOT` → вывод скрипта, код 0 / 1 / 2 |
 | `bl_run.py` | скрипт Blender без окна, `--factory-startup` | `BLENDER` → код 0 / 1 / 2 (2 — Blender не найден) |
 | `check_text.py` | управляющие символы и битый UTF-8 в текстовых файлах; хук `pre-commit` | индекс git (`--all` — все файлы) → код 1 и список нарушений |
 
 ## Landscape: создание и обновление
-Python API UE 5.8 не умеет создавать Landscape, поэтому он создаётся в режиме «Ландшафт» (D-014). Агент делает это сам через `SlateInspectorToolset` (D-015); руками — те же шаги:
-
-1. `.venv\Scripts\python scripts/terrain_krom.py` — heightmap и параметры в `refs/dem/heightmap_L_Krom.json`.
-2. Остановить игру (PIE), если запущена: во время игры Landscape не создаётся.
-3. Режим «Ландшафт» (Shift+2) → «Проектирование» → «Новый» → **Импорт из файла**.
-4. «Файл карты неровностей» — `D:/PskovKrom/refs/dem/heightmap_L_Krom.png` (Enter). Редактор прочтёт 2017 × 2017.
-5. «Количество фрагментов на компонент» — **2×2**, «Количество компонентов» — **16 × 16** (итого 256, «Общее разрешение» 2017 × 2017). Кнопку «Подогнать к данным» **не** нажимать — она возвращает 1×1 и 32 × 32.
-6. «Расположение» — **0, 0, 0**: это *центр* ландшафта, а не угол. «Масштаб» — 100, 100, 100.
-7. «Импорт». Проверка: у актора Landscape Location = (−100800, −100800, 0), 64 LandscapeStreamingProxy; высота у собора — 0 м.
-8. `python scripts/ue_run.py scripts/heights_krom.py` — обязательно: кроме высот он снимает у Landscape и 64 прокси флаг `is_spatially_loaded`, иначе в рендере `-game` World Partition стримит их по расстоянию и дальняя земля уходит под воду (D-042, уточнение 2026-09-27). Готово — `[heights_krom] done` в `Krom.log`.
-9. Дальше — «Первичная сборка», шаг 4, со строки `horizon_krom`.
-
-Обновить высоты того же размера — раздел «После правки рельефа». Запасной путь руками: режим «Ландшафт» → «Управление» → «Импорт» того же файла.
+1. Подготовить `build/terrain/heightmap_L_Krom.r16` через `terrain_krom.py`. Это те же 16-битные значения, что в PNG для остальных генераторов.
+2. Открыть `L_Krom` с загруженным `LoadAll`, остановить игру, сохранить свои правки. При несохранённых пакетах импорт остановится до изменений. Запустить `python scripts/ue_run.py scripts/heights_krom.py`. Если Landscape отсутствует, скрипт создаёт его с центром у собора, 16 × 16 компонентами по 2 × 2 секции и 63 квадратами в секции.
+3. Дождаться `[heights_krom] done` в выводе команды. Скрипт проверяет 64 прокси, сверяет объединённые высоты с исходным файлом побайтно и отключает выгрузку дальних прокси при рендере (D-042). В UE 5.9.0 даже чтение объединённых высот помечает все 64 прокси изменёнными. После сверки скрипт сохраняет их. При расхождении проверить базовый слой `Layer`, разрешение 2017 × 2017 и загрузку региона. Дальше — «Первичная сборка» или «После правки рельефа».
 
 ## Blender → UE: оси и слоты
 Импорт `.glb` — `AssetImportTask` (Interchange): StaticMesh с Nanite и MaterialInstance на каждый материал Blender, слоты названы по материалам — по имени слота скрипты UE назначают материалы. Оси: Blender (x, y, z) м → UE (100x, −100y, 100z) см, поэтому точка здания (u, v, z) в Blender — (u, −v, z) (`bl_krom`). Проверено импортом `SM_AxisTest`: bbox (−100, −350, 0)…(550, 100, 500).

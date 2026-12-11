@@ -3,11 +3,11 @@
 > Веха закрыта, когда закрыты все её критерии. Новые вехи или смена порядка фиксируются в `DECISIONS.md`.
 
 ## M0. Инфраструктура
-- [x] UE 5.8 установлен (+ Quixel Bridge, Fab plugin) — 5.8.3, `D:\Games\Epic Games\UE_5.8`
+- [x] UE 5.9.0 установлен, `L_Krom` открыт и проверен после перехода с 5.8.3 (D-047)
 - [x] Проект `Krom` создан в `D:\PskovKrom\Krom` (First Person, Blueprint, Starter Content)
 - [x] `UnrealEditor.exe` работает на NVIDIA — по логу: RTX 3060 Laptop, 5994 MB VRAM
 - [x] Настройки рендера: Lumen Software, Nanite on, Hardware RT off, TSR, Screen Percentage ~75 — `DefaultEngine.ini`, проверено по cvar
-- [x] Unreal MCP + All Toolsets включены, Claude Code локально видит MCP (D-010) — `.mcp.json` в корне, при первом запуске одобрить
+- [x] Unreal MCP, All Toolsets и Python проверены на `L_Krom` через локальный клиент `ue_mcp.py` (D-047)
 - [x] Python Editor Script Plugin включён, тестовый скрипт из `scripts\` отработал — через `ue_run.py` (D-011)
 - [x] git init + Git LFS, первый коммит
 
@@ -17,6 +17,7 @@
 - [x] Рельеф мыса, берега Великой и Псковы — FABDEM + берега по OSM → Landscape 2 × 2 км (D-014), `terrain_krom.py`
 - [x] Вода: простая плоскость с материалом — Z = −13,15 м (урез 30 м), `landscape_krom.py`
 - [x] Начало координат зафиксировано (DECISIONS) — D-013; Z = 0 ↔ 43,15 м абс. (D-014)
+- [x] UE 5.9 — создание Landscape без интерфейса, импорт и сверка всех высот через `heights_krom.py` (D-047)
 
 ## M2. Blockout
 - [x] Скрипт `scripts/blockout_krom.py` строит стены, башни, собор, колокольню из примитивов — план в `krom_plan.py` (D-016), 12 участков стен / 1515 м, 8 башен, посадка на Landscape трассой

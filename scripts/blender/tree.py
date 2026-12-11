@@ -1,4 +1,4 @@
-"""tree.py — деревья и кусты M5: ветви трубками, листва карточками по скелетам Procedural Vegetation Editor (UE 5.8).
+"""tree.py — деревья и кусты M5: ветви трубками, листва карточками по скелетам Procedural Vegetation Editor.
 
     python scripts/bl_run.py scripts/blender/tree.py                  # все варианты VARIANTS
     python scripts/bl_run.py scripts/blender/tree.py -- Maple_01      # один или несколько
@@ -42,7 +42,8 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bl_krom as bk  # noqa: E402
 
-PVE_DIR = "D:/Games/Epic Games/UE_5.8/Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets"
+PVE_DIR = os.path.join(os.environ.get("UE_ROOT", "D:/Games/Epic Games/UE_5.9"),
+                       "Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/SampleAssets")
 TREES_JSON = os.path.join(bk.REPO, "refs", "textures", "trees.json")
 SINK = 0.5          # ствол ниже земли, м
 UP = Vector((0.0, 0.0, 1.0))

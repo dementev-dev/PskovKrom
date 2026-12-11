@@ -19,9 +19,9 @@ import statistics
 
 import unreal
 
-from shot_krom import REPO, VIEWS, look_at
+from shot_krom import VIEWS, look_at
 
-CSV_DIR = os.path.join(REPO, "Krom", "Saved", "Profiling", "CSV")
+CSV_DIR = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Profiling", "CSV")
 FRAMES = 120
 COLUMNS = ("GPUTime", "FrameTime", "GPUMem/LocalUsedMB", "GPUMem/LocalBudgetMB", "GPUMem/SystemUsedMB",
            "TextureStreaming/StreamingPool", "TextureStreaming/WantedMips", "TextureStreaming/NonStreamingMips",

@@ -1,8 +1,8 @@
 """view_krom.py — снимок настоящего вьюпорта редактора в PNG: Lumen, облака, автоэкспозиция — как в окне.
 
 В отличие от shot_krom.py (SceneCapture без Lumen, для проверки геометрии) снимает сам вьюпорт уровня через
-EditorAppToolset.CaptureViewport (Unreal MCP) и сразу пишет файл. Размер — как у окна вьюпорта, поле зрения —
-как у камеры вьюпорта (по умолчанию 90°). Камера вьюпорта после снимка остаётся в точке снимка.
+SceneCaptureToolset.CaptureEditorViewport (UE 5.9) и сразу пишет файл. Размер и поле зрения — как у окна
+вьюпорта. После снимка движок возвращает камеру на исходное место.
 
     python scripts/ue_run.py -c "import sys; sys.path.insert(0, 'D:/PskovKrom/scripts'); import view_krom; view_krom.view('high_nw')"
 
@@ -12,6 +12,7 @@ EditorAppToolset.CaptureViewport (Unreal MCP) и сразу пишет файл.
 """
 import base64
 import os
+import re
 import sys
 
 import unreal
@@ -37,10 +38,14 @@ def view(name, eye=None, target=None, out=None):
     out = os.path.join(REPO, out) if out else os.path.join(REPO, "media", "renders", "views", f"{name}.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     t = unreal.Transform(unreal.Vector(*(v * 100 for v in eye)), look_at(eye, target), unreal.Vector(1, 1, 1))
-    r = unreal.EditorAppToolset.get_default_object().call_method("CaptureViewport", args=(t, None, False))
-    data = r.get_editor_property("image").get_editor_property("data")
-    if not data:
+    r = unreal.SceneCaptureToolset.get_default_object().call_method(
+        "CaptureEditorViewport", args=(t, None, False, unreal.Guid()))
+    # В 5.9 Image защищено от get_editor_property, а to_dict() возвращает {}.
+    # Текстовое представление структуры содержит PNG в Base64.
+    match = re.search(r'\bData="([A-Za-z0-9+/=]+)"', r.export_text())
+    data = base64.b64decode(match[1], validate=True) if match else b""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError(f"view_krom: пустой снимок {name}")
     with open(out, "wb") as f:
-        f.write(base64.b64decode(data))
+        f.write(data)
     return out

@@ -36,7 +36,7 @@ build/
 
 # Сгенерированные ассеты UE — не в git (D-045): их строят scripts/*_krom.py из refs/ и build/, порядок — scripts/README.md
 # «Первичная сборка». В git остаётся скелет проекта: Krom.uproject, Config, Content/Python, Maps (L_Krom.umap),
-# __ExternalActors__ и __ExternalObjects__ (там Landscape, который создаётся через интерфейс, D-014).
+# __ExternalActors__ и __ExternalObjects__ (там в том числе Landscape, D-047).
 Krom/Content/Krom/Environment/
 Krom/Content/Krom/Architecture/
 Krom/Content/Krom/Materials/

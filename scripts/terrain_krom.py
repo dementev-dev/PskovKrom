@@ -35,7 +35,7 @@
 Выход (размеры Landscape — 2017 × 2017 вершин, 1 м, 16 × 16 компонентов по 2 × 2 секции из 63 квадов):
   refs/dem/heightmap_L_Krom.png   16 бит, строки — Y (восток), столбцы — X (север), как ждёт Landscape;
   refs/dem/heightmap_L_Krom.json  Location / Scale для импорта, абсолютная отметка Z = 0, уровень воды;
-  build/terrain/heightmap_L_Krom_rg.png  высоты в двух каналах для heights_krom.py (вне git);
+  build/terrain/heightmap_L_Krom.r16  высоты без сжатия для импорта и сверки в heights_krom.py (вне git);
   build/terrain/water_pools.json  вода выше плотины Финского парка для landscape_krom.py (вне git);
   refs/dem/landscape_map_L_Krom.png  карта OSM 2048 × 2048 на всю площадь Landscape (≈1 м/пиксель) —
                                   бывшая подложка (M1), теперь только для сверки; ориентация как у heightmap;
@@ -78,7 +78,7 @@ OUT_JSON = os.path.join(DEM_DIR, "heightmap_L_Krom.json")
 OUT_MAP = os.path.join(DEM_DIR, "landscape_map_L_Krom.png")
 OUT_MASK = os.path.join(DEM_DIR, "ground_mask_L_Krom.png")
 OUT_MASK2 = os.path.join(DEM_DIR, "ground_mask2_L_Krom.png")
-OUT_RG = os.path.join(geo.REPO, "build", "terrain", "heightmap_L_Krom_rg.png")  # для heights_krom.py
+OUT_R16 = os.path.join(geo.REPO, "build", "terrain", "heightmap_L_Krom.r16")
 MAP_PX = 2048  # карта на весь Landscape: 2016 м / 2048 ≈ 1 м на пиксель (текстуры до 2K, AGENTS.md)
 PREVIEW_DIR = os.path.join(geo.REPO, "media", "renders", "terrain")
 
@@ -1463,12 +1463,9 @@ def write_heightmap(z):
     ue = z[::-1, :].T  # [Y, X] по возрастанию: строки — восток, столбцы — север
     hm = np.clip(np.rint(32768 + ue / Z_PER_UNIT_M), 0, 65535).astype(np.uint16)
     Image.fromarray(hm).save(OUT_PNG)
-    # то же 16-битное значение байтами R (старший) и G (младший) — 8-битный PNG без потерь для heights_krom.py:
-    # 16-битную текстуру редактор может ужать при импорте, а RGBA8 без сжатия переносится один в один
-    rg = np.zeros(hm.shape + (4,), np.uint8)
-    rg[..., 0], rg[..., 1], rg[..., 3] = hm >> 8, hm & 0xFF, 255
-    os.makedirs(os.path.dirname(OUT_RG), exist_ok=True)
-    Image.fromarray(rg, "RGBA").save(OUT_RG)
+    # UE 5.9 читает и выгружает .r16 напрямую. Порядок строк совпадает с PNG.
+    os.makedirs(os.path.dirname(OUT_R16), exist_ok=True)
+    hm.astype("<u2", copy=False).tofile(OUT_R16)
     return hm
 
 
